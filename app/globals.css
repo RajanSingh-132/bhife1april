@@ -142,3 +142,39 @@ body {
 .answer-prose li    { margin-bottom: 0.25rem; }
 .answer-prose strong { font-weight: 600; color: var(--tx-1); }
 .answer-prose em     { font-style: italic; }
+.answer-prose .answer-table-wrap {
+  margin: 0.8rem 0;
+  overflow-x: auto;
+  border: 1px solid var(--bd-1);
+  background: var(--bg-3);
+}
+.answer-prose .answer-table {
+  width: 100%;
+  min-width: 520px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.answer-prose .answer-table th,
+.answer-prose .answer-table td {
+  padding: 0.65rem 0.8rem;
+  border: 1px solid var(--bd-1);
+  text-align: left;
+  vertical-align: top;
+}
+.answer-prose .answer-table th {
+  background: var(--bg-2);
+  color: var(--tx-1);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.answer-prose .answer-table td {
+  color: var(--tx-2);
+}
+.answer-prose .answer-table tbody tr:nth-child(even) {
+  background: var(--bg-1);
+}
+.answer-prose .answer-table tfoot td {
+  font-weight: 700;
+  background: var(--bg-2);
+  color: var(--tx-1);
+}

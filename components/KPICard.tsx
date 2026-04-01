@@ -20,6 +20,7 @@ interface KPICardProps {
   value:    string | number;
   unit?:    string;
   insight?: string;
+  name?:    string;
   trend?:   number;
   variant?: "primary" | "success" | "warning" | "info";
 }
@@ -72,6 +73,11 @@ function TrendIndicator({ trend }: { trend: number }) {
   );
 }
 
+function isDisplayUnit(unit: string | undefined): boolean {
+  if (!unit) return false;
+  return !/^(name|count)$/i.test(unit.trim());
+}
+
 export default function KPICard({
   title,
   value,
@@ -82,6 +88,7 @@ export default function KPICard({
 }: KPICardProps) {
   const c            = STATUS_TAG[variant] ?? STATUS_TAG.primary;
   const displayValue = typeof value === "number" ? value.toLocaleString() : value;
+  const showUnit     = isDisplayUnit(unit);
 
   return (
     <div
@@ -116,14 +123,14 @@ export default function KPICard({
       </div>
 
       {/* Value row */}
-      <div className="flex items-baseline gap-2 mb-2">
+      <div className="flex items-baseline gap-2 mb-3">
         <span
           className="text-2xl font-bold font-mono"
           style={{ color: VALUE_COLOR[variant] ?? VALUE_COLOR.primary }}
         >
           {displayValue}
         </span>
-        {unit && (
+        {showUnit && (
           <span
             className="text-sm font-mono"
             style={{ color: "var(--tx-3)" }}
@@ -137,8 +144,8 @@ export default function KPICard({
       {/* Insight */}
       {insight && (
         <p
-          className="text-[10px] leading-relaxed border-t pt-2 mt-1"
-          style={{ color: "var(--tx-3)", borderColor: "var(--bd-1)" }}
+          className="text-[9px] leading-relaxed"
+          style={{ color: "var(--tx-4)" }}
         >
           {insight}
         </p>

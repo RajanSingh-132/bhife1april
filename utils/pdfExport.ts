@@ -3,10 +3,11 @@
  *
  * Uses jsPDF to render all analyses to a single A4 PDF
  * with proper text formatting, no cutting/bleeding.
- * Charts are noted with a reference to view in dashboard.
+ * Charts are rendered as images using html2canvas.
  */
 
 import jsPDF from "jspdf";
+import html2canvas from "html2canvas";
 import type { Analysis } from "@/hooks/useChat";
 
 const A4_WIDTH = 210;  // mm
@@ -14,9 +15,37 @@ const A4_HEIGHT = 297; // mm
 const MARGIN = 10;     // mm
 const CONTENT_WIDTH = A4_WIDTH - 2 * MARGIN;
 
+/**
+ * Convert DOM element (chart) to image data URL using html2canvas
+ * @param element - DOM element to capture
+ * @param width - Width in pixels
+ * @param height - Height in pixels
+ */
+async function captureElementAsImage(
+  element: HTMLElement,
+  width: number = 400,
+  height: number = 300
+): Promise<string> {
+  try {
+    const canvas = await html2canvas(element, {
+      backgroundColor: "#ffffff",
+      scale: 2,
+      logging: false,
+      useCORS: true,
+      allowTaint: true,
+    });
+
+    return canvas.toDataURL("image/png");
+  } catch (error) {
+    console.error("Element capture error:", error);
+    return "";
+  }
+}
+
 export async function exportAnalysesToPDF(
   analyses: Analysis[],
-  filename: string = "analyses"
+  filename: string = "analyses",
+  chartElements?: Map<number, HTMLElement[]> // analysisIdx -> array of chart elements
 ) {
   if (analyses.length === 0) {
     alert("No analyses to export");
@@ -162,14 +191,54 @@ export async function exportAnalysesToPDF(
         }
       }
 
-      // ── Charts Note ─────────────────────────────────────────────────
+      // ── Charts ──────────────────────────────────────────────────────
       if (analysis.charts && analysis.charts.length > 0) {
-        pdf.setFontSize(8);
-        pdf.setFont("helvetica", "italic");
-        pdf.setTextColor(150, 150, 150);
-        const chartsNote = `[${analysis.charts.length} chart(s) - view in analytics dashboard for visual representation]`;
-        pdf.text(chartsNote, margin + 1, yPosition);
-        yPosition += 5;
+        const chartElems = chartElements?.get(analysisIdx) || [];
+        
+        if (chartElems.length > 0) {
+          pdf.setFontSize(10);
+          pdf.setFont("helvetica", "bold");
+          pdf.setTextColor(30, 136, 229);
+          pdf.text("CHARTS", margin, yPosition);
+          yPosition += 5;
+
+          // Capture and add each chart
+          for (let chartIdx = 0; chartIdx < chartElems.length; chartIdx++) {
+            const chartElem = chartElems[chartIdx];
+            
+            // Check if we need a new page
+            if (yPosition > pageHeight - 80) {
+              pdf.addPage();
+              yPosition = margin;
+            }
+
+            try {
+              const imageData = await captureElementAsImage(chartElem, 350, 200);
+              if (imageData) {
+                // Add chart image to PDF
+                pdf.addImage(imageData, "PNG", margin + 2, yPosition, contentWidth - 4, 60);
+                yPosition += 65;
+              }
+            } catch (error) {
+              console.error(`Failed to capture chart ${chartIdx}:`, error);
+              // Fallback: show chart count
+              pdf.setFontSize(8);
+              pdf.setFont("helvetica", "italic");
+              pdf.setTextColor(150, 150, 150);
+              pdf.text(`[Chart ${chartIdx + 1} - visualization unavailable]`, margin + 2, yPosition);
+              yPosition += 5;
+            }
+          }
+          yPosition += 3;
+        } else {
+          // Charts data exists but no DOM elements captured
+          pdf.setFontSize(8);
+          pdf.setFont("helvetica", "italic");
+          pdf.setTextColor(150, 150, 150);
+          const chartsNote = `[${analysis.charts.length} chart(s) - view in analytics dashboard for visual representation]`;
+          pdf.text(chartsNote, margin + 1, yPosition);
+          yPosition += 5;
+        }
       }
 
       // Add separator

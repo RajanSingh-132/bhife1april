@@ -29,6 +29,7 @@ export interface KPI {
   title:    string;
   value:    string | number;
   unit?:    string;
+  name?:    string;
   insight?: string;
   trend?:   number;
   variant?: "primary" | "success" | "warning" | "info";
@@ -48,38 +49,321 @@ export interface ParsedResponse {
 
 export interface ApiResponse {
   answer:       string | Record<string, unknown>;
-  kpis?:        any[];       // may use `name` instead of `title`
+  answer_html?: string;
+  kpis?:        unknown[];   // may use `name` instead of `title`
   charts?:      Chart[];
   ai_insights?: AIInsights;
+}
+
+type LooseRecord = Record<string, unknown>;
+
+function isRecord(value: unknown): value is LooseRecord {
+  return typeof value === "object" && value !== null;
+}
+
+function isKpiVariant(value: unknown): value is KPI["variant"] {
+  return value === "primary"
+    || value === "success"
+    || value === "warning"
+    || value === "info";
 }
 
 // ── HTML detection ────────────────────────────────────────────────────────────
 // If the answer string contains HTML tags, treat it as HTML verbatim.
 const HTML_TAG_RE = /<[a-z][\s\S]*>/i;
+const TABLE_TAG_RE = /<(?:table|thead|tbody|tfoot|tr|th|td)\b/i;
+const ESCAPED_TABLE_TAG_RE = /&lt;\s*\/?\s*(?:table|thead|tbody|tfoot|tr|th|td)\b/i;
+const TABLE_FRAGMENT_BLOCK_RE = /((?:\s*<(?:thead|tbody|tfoot|tr)\b[\s\S]*?<\/(?:thead|tbody|tfoot|tr)>\s*)+)/gi;
+
 function isHtml(s: string): boolean {
   return HTML_TAG_RE.test(s);
 }
 
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const value = Number(dec);
+      return Number.isFinite(value) ? String.fromCodePoint(value) : "";
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const value = Number.parseInt(hex, 16);
+      return Number.isFinite(value) ? String.fromCodePoint(value) : "";
+    });
+}
+
+function sanitizeAnswerCandidate(text: string): string {
+  return text
+    .trim()
+    .replace(/^['"]+\s*(?=<[a-z])/i, "")
+    .replace(/(?<=>)\s*['"]+$/i, "")
+    .trim();
+}
+
+function getPreferredAnswer(record: LooseRecord): string | undefined {
+  const answerHtml = typeof record.answer_html === "string"
+    ? sanitizeAnswerCandidate(record.answer_html)
+    : typeof record.answerHtml === "string"
+      ? sanitizeAnswerCandidate(record.answerHtml)
+      : "";
+
+  if (answerHtml) {
+    return answerHtml;
+  }
+
+  const answer = typeof record.answer === "string"
+    ? sanitizeAnswerCandidate(record.answer)
+    : "";
+
+  return answer || undefined;
+}
+
+function htmlToPlainText(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/(p|div|section|article|h[1-6]|pre|blockquote)>/gi, "\n\n")
+      .replace(/<\/li>/gi, "\n")
+      .replace(/<li[^>]*>/gi, "- ")
+      .replace(/<[^>]+>/g, " ")
+  )
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+function isPipeTableRow(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.startsWith("|")
+    && trimmed.endsWith("|")
+    && (trimmed.match(/\|/g)?.length ?? 0) >= 3;
+}
+
+function isTableRuleLine(line: string): boolean {
+  const trimmed = line.trim();
+  return trimmed.length > 0 && /^[|+\-_=:\s]+$/.test(trimmed);
+}
+
+function parsePipeTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map(cell => cell.trim());
+}
+
+function isSeparatorRow(cells: string[]): boolean {
+  return cells.length > 0 && cells.every(cell => cell === "" || /^[-_=:\s]+$/.test(cell));
+}
+
+function hasAsciiTable(text: string): boolean {
+  const rows = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .filter(isPipeTableRow)
+    .map(parsePipeTableRow)
+    .filter(cells => cells.some(cell => cell.length > 0))
+    .filter(cells => !isSeparatorRow(cells));
+
+  return rows.length >= 2;
+}
+
+function hasEscapedTableMarkup(text: string): boolean {
+  return ESCAPED_TABLE_TAG_RE.test(text);
+}
+
+function ensureAnswerTableClass(tableHtml: string): string {
+  return tableHtml.replace(/<table\b([^>]*)>/i, (_, attrs: string = "") => {
+    const classMatch = attrs.match(/\bclass\s*=\s*(['"])(.*?)\1/i);
+
+    if (!classMatch) {
+      return `<table class="answer-table"${attrs}>`;
+    }
+
+    const quote = classMatch[1];
+    const currentClasses = classMatch[2].split(/\s+/).filter(Boolean);
+    if (!currentClasses.includes("answer-table")) {
+      currentClasses.unshift("answer-table");
+    }
+
+    const nextClassAttr = `class=${quote}${currentClasses.join(" ")}${quote}`;
+    return `<table${attrs.replace(classMatch[0], nextClassAttr)}>`;
+  });
+}
+
+function normalizeTableMarkup(html: string): string {
+  const normalized = hasEscapedTableMarkup(html) ? decodeHtmlEntities(html) : html;
+
+  if (/<table\b/i.test(normalized)) {
+    return normalized.replace(/<table\b[\s\S]*?<\/table>/gi, (tableHtml) => (
+      `<div class="answer-table-wrap">${ensureAnswerTableClass(tableHtml)}</div>`
+    ));
+  }
+
+  if (TABLE_TAG_RE.test(normalized)) {
+    return normalized.replace(TABLE_FRAGMENT_BLOCK_RE, (fragment) => {
+      const trimmed = fragment.trim();
+      if (!trimmed) return fragment;
+      return `<div class="answer-table-wrap"><table class="answer-table">${trimmed}</table></div>`;
+    });
+  }
+
+  return normalized;
+}
+
+function renderTableHtml(rows: string[][]): string {
+  const [header, ...body] = rows;
+
+  const headHtml = header
+    .map(cell => `<th>${escapeHtml(cell)}</th>`)
+    .join("");
+
+  const bodyHtml = body
+    .map(row => `<tr>${row.map(cell => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`)
+    .join("");
+
+  return [
+    '<div class="answer-table-wrap">',
+    '<table class="answer-table">',
+    `<thead><tr>${headHtml}</tr></thead>`,
+    `<tbody>${bodyHtml}</tbody>`,
+    "</table>",
+    "</div>",
+  ].join("");
+}
+
+function formatStructuredText(text: string): string {
+  const normalized = text.replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return "";
+
+  const lines = normalized.split("\n");
+  const blocks: string[] = [];
+  let paragraphLines: string[] = [];
+
+  const flushParagraph = () => {
+    if (paragraphLines.length === 0) return;
+
+    const paragraph = paragraphLines.join(" ").replace(/\s{2,}/g, " ").trim();
+    if (paragraph) {
+      blocks.push(`<p>${escapeHtml(paragraph)}</p>`);
+    }
+    paragraphLines = [];
+  };
+
+  const isPotentialTableStart = (index: number) =>
+    isPipeTableRow(lines[index]) ||
+    (isTableRuleLine(lines[index]) && index + 1 < lines.length && isPipeTableRow(lines[index + 1]));
+
+  for (let i = 0; i < lines.length;) {
+    const line = lines[i];
+
+    if (!line.trim()) {
+      flushParagraph();
+      i += 1;
+      continue;
+    }
+
+    if (isPotentialTableStart(i)) {
+      flushParagraph();
+
+      const tableLines: string[] = [];
+      while (i < lines.length && (isPipeTableRow(lines[i]) || isTableRuleLine(lines[i]))) {
+        tableLines.push(lines[i]);
+        i += 1;
+      }
+
+      const rows = tableLines
+        .filter(isPipeTableRow)
+        .map(parsePipeTableRow)
+        .filter(cells => cells.some(cell => cell.length > 0))
+        .filter(cells => !isSeparatorRow(cells));
+
+      if (rows.length >= 2) {
+        blocks.push(renderTableHtml(rows));
+      } else {
+        const fallback = tableLines.map(item => item.trim()).filter(Boolean).join(" ");
+        if (fallback) {
+          blocks.push(`<p>${escapeHtml(fallback)}</p>`);
+        }
+      }
+
+      continue;
+    }
+
+    paragraphLines.push(line.trim());
+    i += 1;
+  }
+
+  flushParagraph();
+  return blocks.join("");
+}
+
+function formatAnswerContent(rawAnswer: string): string {
+  if (!rawAnswer) return "";
+
+  const tableAwareAnswer = normalizeTableMarkup(rawAnswer);
+
+  if (isHtml(tableAwareAnswer)) {
+    if (/<table[\s>]/i.test(tableAwareAnswer)) {
+      return tableAwareAnswer;
+    }
+
+    const plainText = htmlToPlainText(tableAwareAnswer);
+    return hasAsciiTable(plainText) ? formatStructuredText(plainText) : tableAwareAnswer;
+  }
+
+  return formatStructuredText(rawAnswer);
+}
+
 // ── Answer extraction ─────────────────────────────────────────────────────────
-function extractAnswerText(raw: ApiResponse["answer"]): string {
+function extractAnswerText(data: ApiResponse): string {
+  if (typeof data.answer_html === "string") {
+    const preferred = sanitizeAnswerCandidate(data.answer_html);
+    if (preferred) {
+      return preferred;
+    }
+  }
+
+  const raw = data.answer;
+
   // If it's already a plain string, return it
   if (typeof raw === "string") {
-    let cleanedRaw = raw.trim();
+    let cleanedRaw = sanitizeAnswerCandidate(raw);
     
     // Strip markdown code block wrapper (```json ... ```)
     const codeBlockMatch = cleanedRaw.match(/^```(?:json)?\s*\n?([\s\S]*?)\n?```$/);
     if (codeBlockMatch) {
-      cleanedRaw = codeBlockMatch[1].trim();
+      cleanedRaw = sanitizeAnswerCandidate(codeBlockMatch[1]);
     }
     
     // Try to parse if it looks like JSON (double-encoded)
     if (cleanedRaw.startsWith("{") || cleanedRaw.startsWith("[")) {
       try {
         const parsed = JSON.parse(cleanedRaw);
-        // If parsed result has an 'answer' field, use that
-        if (parsed.answer && typeof parsed.answer === "string") {
-          return parsed.answer;
+        if (isRecord(parsed)) {
+          const preferred = getPreferredAnswer(parsed);
+          if (preferred) {
+            return preferred;
+          }
         }
+
         // Otherwise return the whole parsed object as is (not stringified)
         return cleanedRaw;
       } catch {
@@ -90,10 +374,10 @@ function extractAnswerText(raw: ApiResponse["answer"]): string {
   }
 
   // If it's an object, try to extract the answer field
-  if (raw && typeof raw === "object") {
-    const ans = (raw as any).answer;
-    if (typeof ans === "string") {
-      return ans;  // Return the answer string directly
+  if (isRecord(raw)) {
+    const preferred = getPreferredAnswer(raw);
+    if (preferred) {
+      return preferred;
     }
   }
 
@@ -103,19 +387,38 @@ function extractAnswerText(raw: ApiResponse["answer"]): string {
 // ── KPI normalisation ─────────────────────────────────────────────────────────
 // Backend uses `name`; frontend KPICard expects `title`.
 // Also assigns a heuristic `variant` so the health score is meaningful.
+// Extracts person name from insight text if not provided separately.
 
 const REVENUE_KEYWORDS = /revenue|income|sales|earned|won|profit|margin/i;
 const RISK_KEYWORDS    = /lost|churn|overdue|failed|risk|deficit|pending|unresolved/i;
 
-function normaliseKpi(raw: any, index: number, total: number): KPI {
-  const title   = (raw.title ?? raw.name ?? `Metric ${index + 1}`).toString();
-  const value   = raw.value ?? 0;
-  const unit    = raw.unit ?? raw.currency ?? undefined;
-  const insight = raw.insight ?? raw.description ?? undefined;
-  const trend   = typeof raw.trend === "number" ? raw.trend : undefined;
+function extractPersonName(insight: string | undefined): string | undefined {
+  if (!insight) return undefined;
+  const match = insight.match(/Name:\s*([^|]+)/i);
+  return match ? match[1].trim() : undefined;
+}
+
+function normaliseKpi(raw: LooseRecord, index: number): KPI {
+  const title = String(raw.title ?? raw.name ?? `Metric ${index + 1}`);
+  const value = (typeof raw.value === "string" || typeof raw.value === "number") ? raw.value : 0;
+  const unit = typeof raw.unit === "string"
+    ? raw.unit
+    : typeof raw.currency === "string"
+      ? raw.currency
+      : undefined;
+  const insight = typeof raw.insight === "string"
+    ? raw.insight
+    : typeof raw.description === "string"
+      ? raw.description
+      : undefined;
+  const trend = typeof raw.trend === "number" ? raw.trend : undefined;
+
+  // Extract person name from insight if backend didn't send it separately
+  const personName = typeof raw.person_name === "string" ? raw.person_name : undefined;
+  const name = personName ?? extractPersonName(insight);
 
   // Heuristic variant: if already set, trust it; else infer from keyword match
-  let variant: KPI["variant"] = raw.variant ?? undefined;
+  let variant: KPI["variant"] = isKpiVariant(raw.variant) ? raw.variant : undefined;
   if (!variant) {
     if (REVENUE_KEYWORDS.test(title) && !RISK_KEYWORDS.test(title)) {
       variant = index === 0 ? "success" : "primary";
@@ -126,7 +429,7 @@ function normaliseKpi(raw: any, index: number, total: number): KPI {
     }
   }
 
-  return { title, value, unit, insight, trend, variant };
+  return { title, value, unit, name, insight, trend, variant };
 }
 
 // ── AI insights derivation (fallback if backend omits field) ──────────────────
@@ -159,16 +462,15 @@ function deriveFallbackInsights(html: string, kpis: KPI[]): AIInsights {
 
 export function parseApiResponse(data: ApiResponse): ParsedResponse {
   // 1. Extract raw answer text (may already be HTML)
-  const rawAnswer = extractAnswerText(data.answer).trim();
+  const rawAnswer = extractAnswerText(data).trim();
 
-  // 2. If already HTML, use verbatim.  Otherwise wrap plain text.
-  const answerText = isHtml(rawAnswer)
-    ? rawAnswer
-    : formatAnswerText(rawAnswer);
+  // 2. Preserve backend HTML by default, but convert pipe-style text tables
+  // into semantic HTML tables so the frontend can style them cleanly.
+  const answerText = formatAnswerContent(rawAnswer);
 
   // 3. Normalise KPIs (name → title, add variant)
-  const rawKpis = Array.isArray(data.kpis) ? data.kpis : [];
-  const kpis: KPI[] = rawKpis.map((k, i) => normaliseKpi(k, i, rawKpis.length));
+  const rawKpis: LooseRecord[] = Array.isArray(data.kpis) ? data.kpis.filter(isRecord) : [];
+  const kpis: KPI[] = rawKpis.map((k, i) => normaliseKpi(k, i));
 
   // 4. Charts pass-through
   const charts: Chart[] = Array.isArray(data.charts) ? data.charts : [];
@@ -192,9 +494,5 @@ export function parseApiResponse(data: ApiResponse): ParsedResponse {
  * Called only when the answer is not already HTML.
  */
 export function formatAnswerText(text: string): string {
-  const paras = text
-    .split(/\n\n+/)
-    .map(p => p.replace(/\n/g, " ").trim())
-    .filter(p => p.length > 0);
-  return paras.map(p => `<p>${p}</p>`).join("");
+  return formatStructuredText(text);
 }

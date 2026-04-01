@@ -77,21 +77,38 @@ export default function AnalysisHistory({
 }: AnalysisHistoryProps) {
   const [isExporting, setIsExporting] = useState(false);
 
-  // Filter to only show analyses with charts
-  const analysesWithCharts = analyses.filter((a) => a.charts && a.charts.length > 0);
+  const visibleAnalyses = analyses;
 
   const handleExportPDF = async () => {
     setIsExporting(true);
     try {
-      // Export ALL analyses, not just those with charts
-      await exportAnalysesToPDF(analyses, "smart-analytics-report");
+      // Collect chart elements from the DOM
+      const chartElements = new Map<number, HTMLElement[]>();
+      
+      analyses.forEach((analysis, idx) => {
+        if (analysis.charts && analysis.charts.length > 0) {
+          // Find chart containers for this analysis by their data attribute or class
+          const cardElement = document.querySelector(`[data-analysis-id="${analysis.id}"]`);
+          if (cardElement) {
+            const chartContainers = Array.from(
+              cardElement.querySelectorAll("[data-chart-container]")
+            ) as HTMLElement[];
+            if (chartContainers.length > 0) {
+              chartElements.set(idx, chartContainers);
+            }
+          }
+        }
+      });
+
+      // Export ALL analyses, including chart images
+      await exportAnalysesToPDF(analyses, "smart-analytics-report", chartElements);
     } finally {
       setIsExporting(false);
     }
   };
 
   // Empty state
-  if (analysesWithCharts.length === 0 && !isLoading) {
+  if (visibleAnalyses.length === 0 && !isLoading) {
     return (
       <div className="flex flex-col items-center justify-center h-64 gap-3">
         <div
@@ -118,13 +135,13 @@ export default function AnalysisHistory({
   return (
     <div className="space-y-4">
       {/* ── Export Button ──────────────────────────────────────────────────── */}
-      {analysesWithCharts.length > 0 && (
+      {visibleAnalyses.length > 0 && (
         <div className="flex justify-between items-center">
           <p
             className="text-[10px] tracking-[0.22em] uppercase font-medium"
             style={{ color: "var(--tx-3)" }}
           >
-            {analysesWithCharts.length} Analys{analysesWithCharts.length === 1 ? "is" : "es"}
+            {visibleAnalyses.length} Analys{visibleAnalyses.length === 1 ? "is" : "es"}
           </p>
           <button
             onClick={handleExportPDF}
@@ -158,7 +175,7 @@ export default function AnalysisHistory({
 
       {/* ── Analyses Stack ─────────────────────────────────────────────────── */}
       <div className="space-y-0">
-        {analysesWithCharts.map((analysis) => (
+        {visibleAnalyses.map((analysis) => (
           <AnalysisCard key={analysis.id} analysis={analysis} isDark={isDark} />
         ))}
 

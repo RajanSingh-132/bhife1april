@@ -81,6 +81,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
     <div
       ref={refToUse}
       className="border p-4 mb-6 space-y-6"
+      data-analysis-id={analysis.id}
       style={{
         borderColor: "var(--bd-1)",
         background: "var(--bg-1)",
@@ -109,6 +110,21 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
       </div>
 
       {/* ── Business Health Index ─────────────────────────────────────────── */}
+      {analysis.answer && (
+        <Section label="LLM Response">
+          <div
+            className="border p-4"
+            style={{ borderColor: "var(--bd-1)", background: "var(--bg-1)" }}
+          >
+            <div
+              className="answer-prose text-sm leading-relaxed"
+              style={{ color: "var(--tx-2)" }}
+              dangerouslySetInnerHTML={{ __html: analysis.answer }}
+            />
+          </div>
+        </Section>
+      )}
+
       {healthResult && (
         <Section label="Business Health Index">
           <div
@@ -130,6 +146,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
                 title={kpi.title}
                 value={kpi.value}
                 unit={kpi.unit}
+                name={kpi.name}
                 insight={kpi.insight}
                 trend={kpi.trend}
                 variant={
@@ -166,7 +183,11 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
             {expandedCharts
               .filter((chart) => chart.type !== "pie")
               .map((chart, idx) => (
-                <div key={`non-pie-${idx}`} style={{ minHeight: "300px" }}>
+                <div 
+                  key={`non-pie-${idx}`} 
+                  style={{ minHeight: "300px" }}
+                  data-chart-container
+                >
                   <ChartRenderer chart={chart} isDark={isDark} />
                 </div>
               ))}
@@ -179,7 +200,11 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
                 {expandedCharts
                   .filter((chart) => chart.type === "pie")
                   .map((chart, idx) => (
-                    <div key={`pie-${idx}`} style={{ minHeight: "300px" }}>
+                    <div 
+                      key={`pie-${idx}`} 
+                      style={{ minHeight: "300px" }}
+                      data-chart-container
+                    >
                       <ChartRenderer chart={chart} isDark={isDark} />
                     </div>
                   ))}
