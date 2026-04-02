@@ -9,7 +9,7 @@
  * - Passes `isDark` to Dashboard → ChartRenderer for Recharts inline styles.
  */
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useCallback } from "react";
 import useChat    from "../hooks/useChat";
 import ChatArea   from "./ChatArea";
 import Dashboard  from "./Dashboard";
@@ -133,12 +133,10 @@ function TopNav({
 // ── Root ──────────────────────────────────────────────────────────────────────
 export default function ChatWidget() {
   // Default: light. Persisted to localStorage.
-  const [isDark, setIsDark] = useState<boolean>(false);
-
-  useEffect(() => {
-    const stored = localStorage.getItem("bhi-theme");
-    if (stored === "dark") setIsDark(true);
-  }, []);
+  const [isDark, setIsDark] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    return localStorage.getItem("bhi-theme") === "dark";
+  });
 
   const toggleTheme = useCallback(() => {
     setIsDark(prev => {
@@ -152,17 +150,52 @@ export default function ChatWidget() {
     chats, setChats,
     activeChatId, setActiveChatId,
     sendMessage,
+    addSystemMessage,
     analyses,
-    isAnalyzing, history,
+    isAnalyzing,
   } = useChat();
 
   const [showPanel, setShowPanel] = useState(true);
 
   const handleNewChat = () => {
     const newId = Math.max(...chats.map((c) => c.id), 0) + 1;
-    setChats(prev => [...prev, { id: newId, name: `Session ${newId}`, messages: [] }]);
+    setChats(prev => [
+      ...prev,
+      { id: newId, name: `Session ${newId}`, messages: [], analyses: [], history: [], lastScore: null },
+    ]);
     setActiveChatId(newId);
   };
+
+  const handleDeleteChat = useCallback((chatId: number) => {
+    const remainingChats = chats.filter((chat) => chat.id !== chatId);
+
+    if (remainingChats.length === 0) {
+      const replacementId = 1;
+      setChats([
+        {
+          id: replacementId,
+          name: `Session ${replacementId}`,
+          messages: [],
+          analyses: [],
+          history: [],
+          lastScore: null,
+        },
+      ]);
+      setActiveChatId(replacementId);
+      return;
+    }
+
+    setChats(remainingChats);
+
+    if (activeChatId === chatId) {
+      const deletedIndex = chats.findIndex((chat) => chat.id === chatId);
+      const fallbackChat =
+        remainingChats[Math.max(0, deletedIndex - 1)]
+        ?? remainingChats[0];
+
+      setActiveChatId(fallbackChat.id);
+    }
+  }, [activeChatId, chats, setChats, setActiveChatId]);
 
   return (
     <div
@@ -195,6 +228,7 @@ export default function ChatWidget() {
               activeChatId={activeChatId}
               setActiveChatId={setActiveChatId}
               onNewChat={handleNewChat}
+              onDeleteChat={handleDeleteChat}
             />
           </div>
         </aside>
@@ -214,6 +248,7 @@ export default function ChatWidget() {
             chats={chats}
             activeChatId={activeChatId}
             sendMessage={sendMessage}
+            addSystemMessage={addSystemMessage}
             isAnalyzing={isAnalyzing}
           />
         </main>

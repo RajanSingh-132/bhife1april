@@ -12,6 +12,8 @@
 
 import { useEffect, useRef } from "react";
 import ChatInput from "./ChatInput";
+import type { Chat } from "@/hooks/useChat";
+import type { KPI } from "@/services/responseParser";
 
 // ── Analyzing indicator ───────────────────────────────────────────────────────
 function AnalyzingIndicator() {
@@ -61,7 +63,7 @@ function UserBubble({ text }: { text: string }) {
 }
 
 // ── AI message ─────────────────────────────────────────────────────────────────
-function AIBubble({ text, kpis }: { text: string; kpis?: any[] }) {
+function AIBubble({ text, kpis }: { text: string; kpis?: KPI[] }) {
   return (
     <div className="flex justify-start">
       <div
@@ -95,7 +97,7 @@ function AIBubble({ text, kpis }: { text: string; kpis?: any[] }) {
             className="mt-4 pt-4 border-t grid grid-cols-2 gap-2"
             style={{ borderColor: "var(--bd-1)" }}
           >
-            {kpis.slice(0, 4).map((kpi: any, i: number) => (
+            {kpis.slice(0, 4).map((kpi, i: number) => (
               <div
                 key={i}
                 className="border px-3 py-2"
@@ -192,9 +194,10 @@ function EmptyState() {
 
 // ── Main component ─────────────────────────────────────────────────────────────
 interface Props {
-  chats:        any[];
+  chats:        Chat[];
   activeChatId: number;
   sendMessage:  (text: string) => void;
+  addSystemMessage: (text: string) => void;
   isAnalyzing?: boolean;
 }
 
@@ -202,9 +205,10 @@ export default function ChatArea({
   chats,
   activeChatId,
   sendMessage,
+  addSystemMessage,
   isAnalyzing = false,
 }: Props) {
-  const activeChat = chats.find((c: any) => c.id === activeChatId);
+  const activeChat = chats.find((c) => c.id === activeChatId);
   const messages   = activeChat?.messages ?? [];
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -220,7 +224,7 @@ export default function ChatArea({
           <EmptyState />
         ) : (
           <>
-            {messages.map((m: any, i: number) => {
+            {messages.map((m, i: number) => {
               const isSystem =
                 m.role === "ai" &&
                 !m.kpis?.length &&
@@ -245,7 +249,11 @@ export default function ChatArea({
         className="border-t p-4"
         style={{ borderColor: "var(--bd-1)", background: "var(--bg-1)" }}
       >
-        <ChatInput sendMessage={sendMessage} isDisabled={isAnalyzing} />
+        <ChatInput
+          sendMessage={sendMessage}
+          addSystemMessage={addSystemMessage}
+          isDisabled={isAnalyzing}
+        />
       </div>
     </div>
   );

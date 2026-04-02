@@ -4,6 +4,7 @@ import { parseApiResponse }                 from "../services/responseParser";
 import { computeHealthFromKPIs, buildHistoryEntry } from "../utils/healthScore";
 import type { HistoryEntry }  from "../utils/healthScore";
 import type { AIInsights }    from "../components/AIInsightsPanel";
+import type { KPI, Chart as ParsedChart } from "../services/responseParser";
 
 /**
  * useChat — central state hub for the chat + dashboard.
@@ -15,25 +16,28 @@ import type { AIInsights }    from "../components/AIInsightsPanel";
  *  - New analyses append to bottom (scroll position preserved for old content)
  */
 
-interface Message {
+export interface Message {
   role:   "user" | "ai";
   text:   string;
-  kpis?:  any[];
-  charts?: any[];
+  kpis?:  KPI[];
+  charts?: ParsedChart[];
 }
 
-interface Chat {
+export interface Chat {
   id:       number;
   name:     string;
   messages: Message[];
+  analyses?: Analysis[];
+  history?: HistoryEntry[];
+  lastScore?: number | null;
 }
 
 export interface Analysis {
   id:           string;           // timestamp-based unique ID
   query:        string;           // user's query text
   answer:       string;           // LLM response (HTML)
-  kpis:         any[];            // KPI array
-  charts:       any[];            // chart data
+  kpis:         KPI[];            // KPI array
+  charts:       ParsedChart[];    // chart data
   ai_insights:  AIInsights | null;
   health_score: number | null;
   timestamp:    Date;
@@ -41,32 +45,28 @@ export interface Analysis {
 
 export default function useChat() {
   const [chats, setChats] = useState<Chat[]>([
-    { id: 1, name: "Session 1", messages: [] },
+    { id: 1, name: "Session 1", messages: [], analyses: [], history: [], lastScore: null },
   ]);
   const [activeChatId, setActiveChatId] = useState<number>(1);
-
-  // Analyses accumulate (not replaced)
-  const [analyses, setAnalyses] = useState<Analysis[]>([]);
-  const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
-
-  // Per-session score history (resets on page reload)
-  const [history,     setHistory]     = useState<HistoryEntry[]>([]);
-  const [lastScore,   setLastScore]   = useState<number | null>(null);
+  const [analyzingChatIds, setAnalyzingChatIds] = useState<number[]>([]);
 
   const sendMessage = useCallback(
     async (text: string) => {
+      const chatId = activeChatId;
       const userMsg: Message = { role: "user", text };
 
       // Optimistically append user message
       setChats((prev) =>
         prev.map((chat) =>
-          chat.id === activeChatId
+          chat.id === chatId
             ? { ...chat, messages: [...chat.messages, userMsg] }
             : chat
         )
       );
 
-      setIsAnalyzing(true);
+      setAnalyzingChatIds((prev) => (
+        prev.includes(chatId) ? prev : [...prev, chatId]
+      ));
 
       try {
         const data   = await sendChatMessage(text);
@@ -80,19 +80,12 @@ export default function useChat() {
           charts: parsed.charts,
         };
 
-        setChats((prev) =>
-          prev.map((chat) =>
-            chat.id === activeChatId
-              ? { ...chat, messages: [...chat.messages, aiMsg] }
-              : chat
-          )
-        );
-
-        // Compute health score from KPIs
         const healthResult = computeHealthFromKPIs(parsed.kpis);
         const healthScore = healthResult?.score ?? null;
+        const hasAnalysisContent = Boolean(
+          parsed.answerText || parsed.kpis.length > 0 || parsed.charts.length > 0 || parsed.ai_insights
+        );
 
-        // CREATE NEW ANALYSIS (accumulate, don't replace)
         const newAnalysis: Analysis = {
           id:           `analysis-${Date.now()}`,
           query:        text,
@@ -104,17 +97,34 @@ export default function useChat() {
           timestamp:    new Date(),
         };
 
-        // APPEND to analyses array
-        setAnalyses((prev) => [...prev, newAnalysis]);
+        setChats((prev) =>
+          prev.map((chat) => {
+            if (chat.id !== chatId) return chat;
 
-        // Update history for metrics
-        if (parsed.kpis.length > 0) {
-          if (healthResult) {
-            const entry = buildHistoryEntry(healthResult, lastScore);
-            setHistory((prev) => [entry, ...prev].slice(0, 30));
-            setLastScore(healthResult.score);
-          }
-        }
+            const nextMessages = [...chat.messages, aiMsg];
+            if (!hasAnalysisContent) {
+              return { ...chat, messages: nextMessages };
+            }
+
+            const nextAnalyses = [...(chat.analyses ?? []), newAnalysis];
+            let nextHistory = chat.history ?? [];
+            let nextLastScore = chat.lastScore ?? null;
+
+            if (parsed.kpis.length > 0 && healthResult) {
+              const entry = buildHistoryEntry(healthResult, chat.lastScore ?? null);
+              nextHistory = [entry, ...nextHistory].slice(0, 30);
+              nextLastScore = healthResult.score;
+            }
+
+            return {
+              ...chat,
+              messages: nextMessages,
+              analyses: nextAnalyses,
+              history: nextHistory,
+              lastScore: nextLastScore,
+            };
+          })
+        );
       } catch (err) {
         console.error("[useChat] sendMessage error:", err);
 
@@ -124,17 +134,37 @@ export default function useChat() {
         };
         setChats((prev) =>
           prev.map((chat) =>
-            chat.id === activeChatId
+            chat.id === chatId
               ? { ...chat, messages: [...chat.messages, errMsg] }
               : chat
           )
         );
       } finally {
-        setIsAnalyzing(false);
+        setAnalyzingChatIds((prev) => prev.filter((id) => id !== chatId));
       }
     },
-    [activeChatId, lastScore]
+    [activeChatId]
   );
+
+  const addSystemMessage = useCallback(
+    (text: string) => {
+      const systemMsg: Message = { role: "ai", text };
+
+      setChats((prev) =>
+        prev.map((chat) =>
+          chat.id === activeChatId
+            ? { ...chat, messages: [...chat.messages, systemMsg] }
+            : chat
+        )
+      );
+    },
+    [activeChatId]
+  );
+
+  const activeChat = chats.find((chat) => chat.id === activeChatId);
+  const analyses = activeChat?.analyses ?? [];
+  const history = activeChat?.history ?? [];
+  const isAnalyzing = analyzingChatIds.includes(activeChatId);
 
   return {
     chats,
@@ -142,6 +172,7 @@ export default function useChat() {
     activeChatId,
     setActiveChatId,
     sendMessage,
+    addSystemMessage,
     analyses,
     isAnalyzing,
     history,

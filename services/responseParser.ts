@@ -36,8 +36,13 @@ export interface KPI {
 }
 
 export interface Chart {
-  type: string;
-  [key: string]: unknown;
+  type: "bar" | "line" | "pie";
+  title: string;
+  x_axis: string;
+  y_axis: string;
+  x_axis_label?: string;
+  y_axis_label?: string;
+  data: Array<Record<string, string | number>>;
 }
 
 export interface ParsedResponse {
@@ -66,6 +71,62 @@ function isKpiVariant(value: unknown): value is KPI["variant"] {
     || value === "success"
     || value === "warning"
     || value === "info";
+}
+
+function isChartType(value: unknown): value is Chart["type"] {
+  return value === "bar" || value === "line" || value === "pie";
+}
+
+function toOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function normaliseChartRow(value: unknown): Record<string, string | number> | null {
+  if (!isRecord(value)) return null;
+
+  const row = Object.entries(value).reduce<Record<string, string | number>>((acc, [key, entryValue]) => {
+    if (typeof entryValue === "string" || typeof entryValue === "number") {
+      acc[key] = entryValue;
+    }
+    return acc;
+  }, {});
+
+  return Object.keys(row).length > 0 ? row : null;
+}
+
+function normaliseChart(raw: unknown, index: number): Chart | null {
+  if (!isRecord(raw)) return null;
+
+  const type = isChartType(raw.type) ? raw.type : null;
+  if (!type) return null;
+
+  const data = Array.isArray(raw.data)
+    ? raw.data.map(normaliseChartRow).filter((row): row is Record<string, string | number> => row !== null)
+    : [];
+
+  return {
+    type,
+    title: toOptionalString(raw.title) ?? `Chart ${index + 1}`,
+    x_axis: (
+      toOptionalString(raw.x_axis)
+      ?? toOptionalString(raw.xAxis)
+      ?? toOptionalString(raw.x_key)
+      ?? toOptionalString(raw.xKey)
+      ?? toOptionalString(raw.nameKey)
+      ?? ""
+    ),
+    y_axis: (
+      toOptionalString(raw.y_axis)
+      ?? toOptionalString(raw.yAxis)
+      ?? toOptionalString(raw.y_key)
+      ?? toOptionalString(raw.yKey)
+      ?? toOptionalString(raw.valueKey)
+      ?? ""
+    ),
+    x_axis_label: toOptionalString(raw.x_axis_label) ?? toOptionalString(raw.xAxisLabel),
+    y_axis_label: toOptionalString(raw.y_axis_label) ?? toOptionalString(raw.yAxisLabel),
+    data,
+  };
 }
 
 // ── HTML detection ────────────────────────────────────────────────────────────
@@ -472,8 +533,12 @@ export function parseApiResponse(data: ApiResponse): ParsedResponse {
   const rawKpis: LooseRecord[] = Array.isArray(data.kpis) ? data.kpis.filter(isRecord) : [];
   const kpis: KPI[] = rawKpis.map((k, i) => normaliseKpi(k, i));
 
-  // 4. Charts pass-through
-  const charts: Chart[] = Array.isArray(data.charts) ? data.charts : [];
+  // 4. Charts normalisation
+  const charts: Chart[] = Array.isArray(data.charts)
+    ? data.charts
+      .map((chart, index) => normaliseChart(chart, index))
+      .filter((chart): chart is Chart => chart !== null)
+    : [];
 
   // 5. AI insights: prefer backend field; fall back to derivation
   let ai_insights: AIInsights | null = null;

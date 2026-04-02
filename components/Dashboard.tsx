@@ -10,6 +10,7 @@
  * --tx-*) so light/dark toggling in ChatWidget cascades here automatically.
  */
 
+import { useEffect, useRef } from "react";
 import AnalysisHistory from "./AnalysisHistory";
 import type { Analysis } from "@/hooks/useChat";
 
@@ -24,8 +25,21 @@ export default function Dashboard({
   isAnalyzing = false,
   isDark = true,
 }: DashboardProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    container.scrollTo({
+      top: container.scrollHeight,
+      behavior: "smooth",
+    });
+  }, [analyses.length, isAnalyzing]);
+
   return (
     <div 
+      ref={containerRef}
       className="h-full overflow-y-auto pb-4"
       style={{ paddingRight: "8px" }}
     >

@@ -16,6 +16,7 @@ import { uploadJSON }       from "../services/api";
 
 interface Props {
   sendMessage: (text: string) => void;
+  addSystemMessage: (text: string) => void;
   isDisabled?: boolean;
 }
 
@@ -44,10 +45,15 @@ function Spinner() {
   );
 }
 
-export default function ChatInput({ sendMessage, isDisabled = false }: Props) {
+export default function ChatInput({
+  sendMessage,
+  addSystemMessage,
+  isDisabled = false,
+}: Props) {
   const [text,        setText]        = useState("");
   const [uploadedFiles, setUploadedFiles] = useState<{ name: string; size: number }[]>([]);
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { parseFile } = useFileParser();
@@ -73,22 +79,35 @@ export default function ChatInput({ sendMessage, isDisabled = false }: Props) {
     if (files.length === 0) return;
 
     setIsUploading(true);
+    setUploadStatus(`Processing ${files.length > 1 ? `${files.length} files` : files[0].name}...`);
 
     try {
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
+        setUploadStatus(
+          files.length > 1
+            ? `Processing ${index + 1} of ${files.length}: ${file.name}...`
+            : `Processing ${file.name}...`
+        );
         const jsonData = await parseFile(file);
+        setUploadStatus(
+          files.length > 1
+            ? `Uploading ${index + 1} of ${files.length}: ${file.name}...`
+            : `Uploading ${file.name}...`
+        );
         await uploadJSON({ file_name: file.name, data: jsonData });
         
         // Add to uploaded files list
         setUploadedFiles(prev => [...prev, { name: file.name, size: file.size }]);
       }
       const fileNames = files.map(f => f.name).join(", ");
-      sendMessage(`File${files.length > 1 ? 's' : ''} uploaded: ${fileNames}`);
-    } catch (err: any) {
+      addSystemMessage(`File${files.length > 1 ? "s" : ""} uploaded: ${fileNames}`);
+    } catch (err: unknown) {
       console.error("[ChatInput] Upload error:", err);
-      sendMessage(`Upload failed: ${err?.message ?? "unknown error"}`);
+      const message = err instanceof Error ? err.message : "unknown error";
+      addSystemMessage(`Upload failed: ${message}`);
     } finally {
       setIsUploading(false);
+      setUploadStatus("");
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
@@ -99,6 +118,22 @@ export default function ChatInput({ sendMessage, isDisabled = false }: Props) {
 
   return (
     <div className="space-y-2">
+      {isUploading && (
+        <div
+          className="flex items-center gap-2 px-3 py-2 border"
+          style={{
+            background: "var(--bg-3)",
+            borderColor: "var(--bd-1)",
+            color: "var(--tx-3)",
+          }}
+        >
+          <Spinner />
+          <span className="text-[10px] tracking-[0.15em] uppercase">
+            {uploadStatus || "Processing file..."}
+          </span>
+        </div>
+      )}
+
       {/* Uploaded Files Stack - near input */}
       {uploadedFiles.length > 0 && (
         <div className="flex flex-wrap gap-2">
@@ -153,7 +188,7 @@ export default function ChatInput({ sendMessage, isDisabled = false }: Props) {
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={isBusy}
-          className="shrink-0 p-2.5 border transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          className="shrink-0 p-2.5 border cursor-pointer transition-colors hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed"
           style={{
             background:  "var(--bg-1)",
             borderColor: "var(--bd-1)",
@@ -193,8 +228,8 @@ export default function ChatInput({ sendMessage, isDisabled = false }: Props) {
           }}
           aria-label="Send message"
         >
-          {isDisabled ? <Spinner /> : <SendIcon />}
-          <span>{isDisabled ? "Analyzing" : "Send"}</span>
+          {isBusy ? <Spinner /> : <SendIcon />}
+          <span>{isUploading ? "Processing" : isDisabled ? "Analyzing" : "Send"}</span>
         </button>
       </div>
     </div>

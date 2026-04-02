@@ -34,9 +34,9 @@ import {
 
 export interface ChartData {
   type:          "bar" | "line" | "pie";
-  title:         string;
-  x_axis:        string;
-  y_axis:        string;
+  title?:        string;
+  x_axis?:       string;
+  y_axis?:       string;
   x_axis_label?: string;
   y_axis_label?: string;
   data:          Array<Record<string, string | number>>;
@@ -45,6 +45,19 @@ export interface ChartData {
 interface Props {
   chart:  ChartData;
   isDark?: boolean;
+}
+
+interface TooltipEntry {
+  color?: string;
+  name?: string | number;
+  value?: string | number;
+}
+
+interface CustomTooltipProps {
+  active?: boolean;
+  payload?: readonly TooltipEntry[];
+  label?: string | number;
+  theme: ReturnType<typeof getTheme>;
 }
 
 // ── Color palette (semantic accent colors; same in both modes for data series) ─
@@ -81,23 +94,34 @@ function getTheme(isDark: boolean) {
 // ── Key resolver ──────────────────────────────────────────────────────────────
 function resolveKey(
   data:   Array<Record<string, string | number>>,
-  hint:   string,
+  hint:   string | undefined,
   prefer: "string" | "number"
 ): string {
-  if (!data.length) return hint;
-  const row = data[0];
-
-  const exact = Object.keys(row).find(
-    (k) => k.toLowerCase() === hint.toLowerCase()
+  const safeHint = typeof hint === "string" ? hint.trim() : "";
+  const row = data.find(
+    (entry) => entry && typeof entry === "object" && Object.keys(entry).length > 0
   );
-  if (exact) return exact;
 
-  const fallback = Object.keys(row).find((k) =>
+  if (!row) return safeHint;
+
+  const keys = Object.keys(row);
+
+  if (safeHint) {
+    const exact = keys.find(
+      (k) => k.toLowerCase() === safeHint.toLowerCase()
+    );
+    if (exact) return exact;
+  }
+
+  const fallback = keys.find((k) =>
     prefer === "number"
       ? typeof row[k] === "number" || !isNaN(Number(row[k]))
       : typeof row[k] === "string"
   );
-  return fallback ?? hint;
+
+  if (fallback) return fallback;
+  if (safeHint) return safeHint;
+  return keys[0] ?? "";
 }
 
 // ── Custom tooltip ────────────────────────────────────────────────────────────
@@ -106,7 +130,7 @@ function CustomTooltip({
   payload,
   label,
   theme,
-}: any) {
+}: CustomTooltipProps) {
   if (!active || !payload?.length) return null;
   return (
     <div
@@ -127,7 +151,7 @@ function CustomTooltip({
           {label}
         </p>
       )}
-      {payload.map((p: any, i: number) => (
+      {payload.map((p, i) => (
         <p key={i} style={{ color: p.color ?? PALETTE[0] }} className="text-xs font-mono">
           {p.name}: {typeof p.value === "number" ? p.value.toLocaleString() : p.value}
         </p>
@@ -160,6 +184,23 @@ export default function ChartRenderer({ chart, isDark = true }: Props) {
   const xKey      = resolveKey(data, x_axis, "string");
   const yKey      = resolveKey(data, y_axis, "number");
   const tickStyle = { fontSize: 10, fill: theme.axis };
+  const hasPlottableKeys = Boolean(xKey && yKey);
+
+  if (!hasPlottableKeys) {
+    return (
+      <div
+        className="p-4 flex items-center justify-center h-[220px] border"
+        style={{ background: theme.cardBg, borderColor: theme.cardBd }}
+      >
+        <p
+          className="text-[10px] tracking-widest uppercase"
+          style={{ color: theme.axis }}
+        >
+          Chart unavailable
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -171,7 +212,7 @@ export default function ChartRenderer({ chart, isDark = true }: Props) {
         className="text-[10px] tracking-[0.18em] uppercase font-medium mb-4 truncate"
         style={{ color: theme.titleTx }}
       >
-        {title}
+        {title ?? "Chart"}
       </p>
 
       {/* CRITICAL: explicit pixel height → ResponsiveContainer reads it correctly */}

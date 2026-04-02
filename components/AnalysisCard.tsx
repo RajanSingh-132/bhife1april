@@ -34,13 +34,23 @@ interface AnalysisCardProps {
 }
 
 // ── Helper: expand charts with pie variants ────────────────────────────────────
+function removeTablesFromHtml(html: string): string {
+  return html
+    .replace(/<div\b[^>]*class=["'][^"']*answer-table-wrap[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "")
+    .replace(/<table\b[\s\S]*?<\/table>/gi, "")
+    .trim();
+}
+
 function expandWithPieCharts(charts: ChartData[]): ChartData[] {
   return charts.flatMap((chart) => {
-    if (chart.type === "bar" && chart.data.length <= 12) {
+    const chartData = Array.isArray(chart.data) ? chart.data : [];
+
+    if (chart.type === "bar" && chartData.length > 0 && chartData.length <= 12) {
       const pie: ChartData = {
         ...chart,
         type:  "pie",
-        title: `${chart.title} — Distribution`,
+        data:  chartData,
+        title: `${chart.title ?? "Chart"} — Distribution`,
       };
       return [chart, pie];
     }
@@ -73,6 +83,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
   const kpis = analysis.kpis ?? [];
   const charts = analysis.charts ?? [];
   const insights = analysis.ai_insights ?? null;
+  const answerWithoutTables = removeTablesFromHtml(analysis.answer ?? "");
 
   const healthResult = computeHealthFromKPIs(kpis);
   const expandedCharts = expandWithPieCharts(charts);
@@ -110,7 +121,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
       </div>
 
       {/* ── Business Health Index ─────────────────────────────────────────── */}
-      {analysis.answer && (
+      {answerWithoutTables && (
         <Section label="LLM Response">
           <div
             className="border p-4"
@@ -119,7 +130,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
             <div
               className="answer-prose text-sm leading-relaxed"
               style={{ color: "var(--tx-2)" }}
-              dangerouslySetInnerHTML={{ __html: analysis.answer }}
+              dangerouslySetInnerHTML={{ __html: answerWithoutTables }}
             />
           </div>
         </Section>

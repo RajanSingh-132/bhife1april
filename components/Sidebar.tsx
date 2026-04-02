@@ -8,6 +8,8 @@
  * Hover: --bg-4 background, --tx-2 text.
  */
 
+import type { Chat } from "@/hooks/useChat";
+
 function PlusIcon() {
   return (
     <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
@@ -35,10 +37,11 @@ function ChatIcon() {
 }
 
 type SidebarProps = {
-  chats:           any[];
+  chats:           Chat[];
   activeChatId:    number;
   setActiveChatId: (id: number) => void;
   onNewChat:       () => void;
+  onDeleteChat:    (id: number) => void;
 };
 
 export default function Sidebar({
@@ -46,6 +49,7 @@ export default function Sidebar({
   activeChatId,
   setActiveChatId,
   onNewChat,
+  onDeleteChat,
 }: SidebarProps) {
   return (
     <div className="flex flex-col h-full">
@@ -109,7 +113,11 @@ export default function Sidebar({
                 {chat.name}
               </span>
               <button
-                onClick={(e) => { e.stopPropagation(); }}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteChat(chat.id);
+                }}
                 className="shrink-0 transition-colors"
                 style={{ color: "var(--tx-4)" }}
                 onMouseEnter={(e) =>
