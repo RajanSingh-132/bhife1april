@@ -47,15 +47,9 @@ interface Props {
   isDark?: boolean;
 }
 
-interface TooltipEntry {
-  color?: string;
-  name?: string | number;
-  value?: string | number;
-}
-
 interface CustomTooltipProps {
   active?: boolean;
-  payload?: readonly TooltipEntry[];
+  payload?: any[];
   label?: string | number;
   theme: ReturnType<typeof getTheme>;
 }
@@ -151,11 +145,14 @@ function CustomTooltip({
           {label}
         </p>
       )}
-      {payload.map((p, i) => (
-        <p key={i} style={{ color: p.color ?? PALETTE[0] }} className="text-xs font-mono">
-          {p.name}: {typeof p.value === "number" ? p.value.toLocaleString() : p.value}
-        </p>
-      ))}
+      {payload.map((p, i) => {
+        const value = Array.isArray(p.value) ? p.value[0] : p.value;
+        return (
+          <p key={i} style={{ color: p.color ?? PALETTE[0] }} className="text-xs font-mono">
+            {p.name}: {typeof value === "number" ? value.toLocaleString() : value}
+          </p>
+        );
+      })}
     </div>
   );
 }
