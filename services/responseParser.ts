@@ -94,35 +94,125 @@ function normaliseChartRow(value: unknown): Record<string, string | number> | nu
   return Object.keys(row).length > 0 ? row : null;
 }
 
+function rowsFromParallelArrays(
+  xValues: unknown,
+  yValues: unknown,
+  xKey: string,
+  yKey: string
+): Array<Record<string, string | number>> {
+  if (!Array.isArray(xValues) || !Array.isArray(yValues)) return [];
+
+  const length = Math.min(xValues.length, yValues.length);
+  const rows: Array<Record<string, string | number>> = [];
+
+  for (let i = 0; i < length; i += 1) {
+    const x = xValues[i];
+    const y = yValues[i];
+    if ((typeof x === "string" || typeof x === "number")
+      && (typeof y === "string" || typeof y === "number")) {
+      rows.push({ [xKey]: x, [yKey]: y });
+    }
+  }
+
+  return rows;
+}
+
+function rowsFromKeyValueObject(
+  value: unknown,
+  xKey: string,
+  yKey: string
+): Array<Record<string, string | number>> {
+  if (!isRecord(value)) return [];
+
+  return Object.entries(value)
+    .map(([k, v]) => {
+      if (typeof v === "string" || typeof v === "number") {
+        return { [xKey]: k, [yKey]: v };
+      }
+      return null;
+    })
+    .filter((row): row is Record<string, string | number> => row !== null);
+}
+
+function normaliseChartData(
+  raw: LooseRecord,
+  xHint: string,
+  yHint: string
+): Array<Record<string, string | number>> {
+  const xKey = xHint || "name";
+  const yKey = yHint || "value";
+
+  const candidateData =
+    raw.data
+    ?? raw.chart_data
+    ?? raw.chartData
+    ?? raw.values
+    ?? raw.series;
+
+  if (Array.isArray(candidateData)) {
+    return candidateData
+      .map(normaliseChartRow)
+      .filter((row): row is Record<string, string | number> => row !== null);
+  }
+
+  if (isRecord(candidateData)) {
+    const pairedRows = rowsFromParallelArrays(
+      candidateData[xKey] ?? candidateData.x ?? candidateData.labels ?? candidateData.categories ?? candidateData.keys,
+      candidateData[yKey] ?? candidateData.y ?? candidateData.values ?? candidateData.data ?? candidateData.counts,
+      xKey,
+      yKey
+    );
+
+    if (pairedRows.length > 0) return pairedRows;
+
+    const kvRows = rowsFromKeyValueObject(candidateData, xKey, yKey);
+    if (kvRows.length > 0) return kvRows;
+  }
+
+  const topLevelArrayRows = rowsFromParallelArrays(
+    raw.x_axis ?? raw.xAxis ?? raw.labels ?? raw.categories ?? raw.keys,
+    raw.y_axis ?? raw.yAxis ?? raw.values ?? raw.data ?? raw.counts,
+    xKey,
+    yKey
+  );
+  if (topLevelArrayRows.length > 0) return topLevelArrayRows;
+
+  return [];
+}
+
 function normaliseChart(raw: unknown, index: number): Chart | null {
   if (!isRecord(raw)) return null;
 
   const type = isChartType(raw.type) ? raw.type : null;
   if (!type) return null;
 
-  const data = Array.isArray(raw.data)
-    ? raw.data.map(normaliseChartRow).filter((row): row is Record<string, string | number> => row !== null)
-    : [];
+  const xAxis = (
+    (Array.isArray(raw.x_axis) || Array.isArray(raw.xAxis) || Array.isArray(raw.labels)) ? "name" :
+    toOptionalString(raw.x_axis)
+    ?? toOptionalString(raw.xAxis)
+    ?? toOptionalString(raw.x_key)
+    ?? toOptionalString(raw.xKey)
+    ?? toOptionalString(raw.nameKey)
+    ?? ""
+  );
+
+  const yAxis = (
+    (Array.isArray(raw.y_axis) || Array.isArray(raw.yAxis) || Array.isArray(raw.values)) ? "value" :
+    toOptionalString(raw.y_axis)
+    ?? toOptionalString(raw.yAxis)
+    ?? toOptionalString(raw.y_key)
+    ?? toOptionalString(raw.yKey)
+    ?? toOptionalString(raw.valueKey)
+    ?? ""
+  );
+
+  const data = normaliseChartData(raw, xAxis, yAxis);
 
   return {
     type,
     title: toOptionalString(raw.title) ?? `Chart ${index + 1}`,
-    x_axis: (
-      toOptionalString(raw.x_axis)
-      ?? toOptionalString(raw.xAxis)
-      ?? toOptionalString(raw.x_key)
-      ?? toOptionalString(raw.xKey)
-      ?? toOptionalString(raw.nameKey)
-      ?? ""
-    ),
-    y_axis: (
-      toOptionalString(raw.y_axis)
-      ?? toOptionalString(raw.yAxis)
-      ?? toOptionalString(raw.y_key)
-      ?? toOptionalString(raw.yKey)
-      ?? toOptionalString(raw.valueKey)
-      ?? ""
-    ),
+    x_axis: xAxis,
+    y_axis: yAxis,
     x_axis_label: toOptionalString(raw.x_axis_label) ?? toOptionalString(raw.xAxisLabel),
     y_axis_label: toOptionalString(raw.y_axis_label) ?? toOptionalString(raw.yAxisLabel),
     data,

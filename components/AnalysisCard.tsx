@@ -33,7 +33,6 @@ interface AnalysisCardProps {
   ref?: React.Ref<HTMLDivElement>;
 }
 
-// ── Helper: expand charts with pie variants ────────────────────────────────────
 function removeTablesFromHtml(html: string): string {
   return html
     .replace(/<div\b[^>]*class=["'][^"']*answer-table-wrap[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "")
@@ -83,7 +82,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
   const kpis = analysis.kpis ?? [];
   const charts = analysis.charts ?? [];
   const insights = analysis.ai_insights ?? null;
-  const answerWithoutTables = removeTablesFromHtml(analysis.answer ?? "");
+  const answerHtml = removeTablesFromHtml(analysis.answer ?? "");
 
   const healthResult = computeHealthFromKPIs(kpis);
   const expandedCharts = expandWithPieCharts(charts);
@@ -121,7 +120,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
       </div>
 
       {/* ── Business Health Index ─────────────────────────────────────────── */}
-      {answerWithoutTables && (
+      {answerHtml && (
         <Section label="LLM Response">
           <div
             className="border p-4"
@@ -130,7 +129,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
             <div
               className="answer-prose text-sm leading-relaxed"
               style={{ color: "var(--tx-2)" }}
-              dangerouslySetInnerHTML={{ __html: answerWithoutTables }}
+              dangerouslySetInnerHTML={{ __html: answerHtml }}
             />
           </div>
         </Section>
@@ -171,7 +170,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
       )}
 
       {/* ── AI Intelligence ───────────────────────────────────────────────── */}
-      <Section label="AI Intelligence">
+      {/* <Section label="AI Intelligence">
         <div
           className="border p-4"
           style={{ borderColor: "var(--bd-1)", background: "var(--bg-1)" }}
@@ -184,7 +183,7 @@ const AnalysisCard = ({ analysis, isDark = true, ref }: AnalysisCardProps) => {
           </p>
           <AIInsightsPanel insights={insights} isLoading={false} />
         </div>
-      </Section>
+      </Section> */}
 
       {/* ── Charts ────────────────────────────────────────────────────────── */}
       {expandedCharts.length > 0 && (

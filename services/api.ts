@@ -36,8 +36,7 @@ export async function sendChatMessage(message: string) {
 
     return {
       answer: "Server error",
-      kpis: [],
-      charts: []
+      kpis: []
     };
   }
 }
